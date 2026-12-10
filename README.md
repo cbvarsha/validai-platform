@@ -4,7 +4,7 @@ ValidAI is an AI-powered Computerised System Validation (CSV) platform for pharm
 
 > **Disclaimer:** ValidAI is a **portfolio / demonstration application**. It supports validation work; it does **not certify regulatory compliance** and it is not a certified compliance tool. AI output always requires human review, and AI never independently approves deliverables or authorises release. Regulatory references (GAMP 5, EU GMP Annex 11, FDA 21 CFR Part 11, ALCOA+) are used as design guidance for the demo, not as a claim of compliance.
 
-> **Live demo: https://validai-platform.vercel.app** — frontend deployed on Vercel (production). Note: this is the frontend only; the FastAPI backend is not hosted yet, so the live app shows its API-unreachable state until a backend URL is configured via `VITE_API_URL`. See [docs/deployment.md](docs/deployment.md).
+> **Live demo: https://validai-platform.vercel.app** — fully functional end to end: the frontend (Vercel) talks to the live FastAPI backend at https://validai-backend.vercel.app. Open it and the fictional demo project, requirements, risks, test cases, RTM, and audit trail are all served by the live backend. See [docs/deployment.md](docs/deployment.md) and the "Live demo" section below. Honest limitations (ephemeral serverless database, rule-based AI fallback without an LLM key) are listed under "Known limitations".
 
 ## The business problem
 
@@ -76,7 +76,7 @@ Create Project → Requirements → AI Review → Risk Assessment
 | AI | LLM API (OpenAI-compatible) when a key is set; clearly labelled rule-based fallback otherwise |
 | Testing | pytest (backend), `npm run build` type-checks the frontend |
 | CI/CD | GitHub Actions (`.github/workflows/ci.yml`) |
-| Deployment | Vercel (frontend) + a backend host (see [docs/deployment.md](docs/deployment.md)) |
+| Deployment | Vercel — frontend project `validai-platform` + backend project `validai-backend` (see [docs/deployment.md](docs/deployment.md)) |
 
 ## System architecture
 
@@ -199,7 +199,8 @@ Verified 2026-12-09 (see [TEST_REPORT.md](TEST_REPORT.md) for the full record):
 - **Backend pytest: 16 passed, 0 failed** (`cd backend && python -m pytest -q`, 35.81s; one harmless Starlette deprecation warning).
 - **Frontend build: PASS** (`cd frontend && npm run build`, 49 modules, 3.40s).
 - **Live smoke test (fresh SQLite DB):** `GET /health` OK; demo project seeded; dashboard showed 100% requirements coverage, test results Pass 3 / Fail 1 / Not Run 6, release readiness "Not ready" with gaps listed; RTM CSV export returned real rows; AI review returned model `rule-based-fallback-v1` (no LLM key set, so the labelled fallback was used).
-- Not verified live: LLM mode (no API key available), Playwright end-to-end tests, and frontend ↔ backend in a browser.
+- **Live end-to-end verification 2026-12-10:** demo project present on 8/8 repeated `GET /api/v1/projects` calls against https://validai-backend.vercel.app; dashboard coverage 100.0% (requirements 8 / risks 6 / test cases 10 / defects 2); knowledge base 14 entries; RTM 8 rows, 8 covered; RTM CSV export HTTP 200; AI review returned model `rule-based-fallback-v1`, `fallback: true`, 1 finding, 3 citations; audit trail 2 entries on the fresh instance. Backend pytest re-run after the deployment fix: **16 passed, 0 failed** (35.28s). Frontend build re-run: **PASS** (49 modules, built in 2.06s). Full record in [TEST_REPORT.md](TEST_REPORT.md).
+- Not verified live: LLM mode (no API key available) and Playwright end-to-end tests (no Playwright suite in the repo).
 
 ## Screenshots
 
@@ -207,9 +208,12 @@ Screenshots to be added after deployment.
 
 ## Live demo
 
-Live demo (frontend): https://validai-platform.vercel.app
+- **Frontend:** https://validai-platform.vercel.app
+- **Backend API:** https://validai-backend.vercel.app (`GET /health` → `{"status": "ok", "service": "validai-backend"}`)
 
-The FastAPI backend is not hosted yet — the live frontend will show its API-unreachable state until a backend is deployed and its URL is set as `VITE_API_URL` in Vercel. Backend hosting options and exact steps are in [docs/deployment.md](docs/deployment.md).
+The live demo is fully functional end to end: the frontend is configured with `VITE_API_URL=https://validai-backend.vercel.app`, so it talks to the live FastAPI backend. The fictional demo project (pharmaceutical batch quality analytics dashboard) is auto-seeded on the backend, and you can browse its requirements, risks, test cases, RTM, dashboard, and audit trail, and try the AI review / risk / test generation (rule-based fallback, clearly labelled — no LLM key is set).
+
+Deployment details (two Vercel projects, CORS, the ephemeral-database limitation, and manual steps still needed) are in [docs/deployment.md](docs/deployment.md). Live verification numbers are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Future enhancements
 
@@ -223,6 +227,7 @@ The FastAPI backend is not hosted yet — the live frontend will show its API-un
 
 ## Known limitations
 
+- **Live backend database is ephemeral.** The deployed backend runs on Vercel serverless functions with SQLite in `/tmp`, so user-created data does not survive cold starts or redeploys — only the fictional demo project is auto-seeded back. A hosted PostgreSQL `DATABASE_URL` is needed for durable data (not provisioned yet). See [docs/deployment.md](docs/deployment.md).
 - **No LLM key = rule-based fallback.** Without `OPENAI_API_KEY` / `LLM_API_KEY`, AI features run a clearly labelled rule-based fallback. It is deterministic and useful, but it is not an LLM.
 - **SQLite default is not for production multi-user use.** Use PostgreSQL via `DATABASE_URL` for shared deployments.
 - **No real authentication.** Roles are header-based demo roles (`X-User-Role` / `X-User-Name`); do not expose a deployment publicly without adding real auth.
