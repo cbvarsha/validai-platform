@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","functions":{"app/main.py":{"excludeFiles":"{tests/**,scripts/**,.venv/**,**/__pycache__/**,.pytest_cache/**,validai.db,test_validai.db}","maxDuration":60}}}
