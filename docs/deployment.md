@@ -1,95 +1,83 @@
 # ValidAI — Deployment Guide
 
-> **Deployment is pending — Vercel is not connected yet.** There is no live deployment URL. This guide describes the intended deployment steps so the project can be deployed once Vercel (and a backend host) are connected. Do not treat any step below as already done.
+> **Live deployment — verified 2026-12-10.** The frontend and backend are both deployed on Vercel and the live demo works end to end (the frontend talks to the live backend). See "Live deployment" below for the real URLs and project details.
 
-## Overview
+## Live deployment
 
-| Part | Target | Notes |
-|---|---|---|
-| Frontend | Vercel | React + Vite app in `frontend/` |
-| Backend | Render / Railway / Fly.io (to be decided) | FastAPI app in `backend/`, served by Uvicorn |
-| Database | PostgreSQL (hosted, e.g. the backend host's managed Postgres) | SQLite is local-dev only |
+| Part | Vercel project | Live URL | Notes |
+|---|---|---|---|
+| Frontend | `validai-platform` (`prj_H0QEvbJRSyNk44QM4YYIGjnWDHIt`) | https://validai-platform.vercel.app | React + Vite app, root directory `frontend`, Vite preset |
+| Backend | `validai-backend` (`prj_NBTZa0p9txKGiTncZQhJnUcNNDjm`) | https://validai-backend.vercel.app | FastAPI app, root directory `backend`, FastAPI preset |
 
-## Frontend — Vercel
+- Latest verified deployments (2026-12-10): frontend redeploy `dpl_8NdrC4QMZhi5BsMf3aPJtNzbYAkp` (state READY, production); backend deployment `dpl_H7YZgB8UPqpu3d5KfY4U6ceWVcsE` (state READY, production).
+- Health check: `GET https://validai-backend.vercel.app/health` returns HTTP 200 `{"status": "ok", "service": "validai-backend"}`.
+- The frontend is configured with `VITE_API_URL=https://validai-backend.vercel.app` (production + preview environments on the `validai-platform` Vercel project), and the served JavaScript bundle contains that URL — the live app calls the live backend, not localhost.
+- CORS: `backend/app/main.py` allows `https://validai-platform.vercel.app` plus `localhost`/`127.0.0.1` origins, with extra origins via the optional `CORS_ORIGINS` env var (comma-separated). Verified live by an OPTIONS preflight returning `Access-Control-Allow-Origin: https://validai-platform.vercel.app`.
 
-### Option A: Vercel dashboard (recommended for first deploy)
+## How the backend is deployed on Vercel
 
-1. Connect Vercel to the GitHub account (`cbvarsha`) and import the repository `cbvarsha/validai-platform`.
-2. Set the **Root Directory** to `frontend`.
-3. Framework preset: **Vite**. Vercel should auto-detect this from `frontend/`.
-4. Build command: `npm run build`
-5. Output directory: `dist`
-6. Set the environment variable `VITE_API_URL` to the deployed backend URL (e.g. `https://<backend-host>/` — the real URL is only known once the backend is deployed). See "Environment variables" below.
-7. Deploy. Vercel will build the frontend and give it a `*.vercel.app` URL.
+The backend is a **separate Vercel project** from the frontend (two projects, one repo):
 
-### Option B: Vercel CLI
+- **Root directory:** `backend`
+- **Framework preset:** FastAPI (Vercel detects it from `fastapi` in `backend/requirements.txt` and runs the ASGI app natively — no adapter such as Mangum is used or needed).
+- **Entrypoint:** `backend/api/index.py` re-exports the FastAPI app (`from app.main import app`). `backend/vercel.json` sets the function config (`maxDuration: 60`, excludes tests/scripts/`__pycache__`/local DB files).
+- **Python runtime:** pinned with `backend/.python-version` (`3.12`).
+- **Database on Vercel:** SQLite in `/tmp`. Vercel serverless functions have an ephemeral, read-only filesystem except `/tmp`, so `backend/app/database.py` uses `/tmp/validai.db` when `VERCEL=1` is set (Vercel sets it automatically) and no `DATABASE_URL` is provided. `DATABASE_URL` always wins when set.
+- **Demo auto-seed:** env var `AUTO_SEED_DEMO=1` is set on the backend Vercel project. On startup, `main.py` seeds the fictional demo project when the database has no projects (idempotent; gated behind that env var, so local dev and tests are unchanged). This exists because the `/tmp` database is ephemeral — see "Known limitation: ephemeral database" below.
 
-```bash
-cd frontend
-npx vercel          # first run: link the project, set root directory to frontend
-npx vercel --prod   # production deploy
-```
+## Live verification (2026-12-10)
 
-### Root `vercel.json`
+End-to-end checks run against the live deployment on 2026-12-10 (full record in [TEST_REPORT.md](../TEST_REPORT.md)):
 
-A `vercel.json` is included at the repository root as a **starting point** for a monorepo-style Vercel project (framework `vite`, build command and output directory pointing at `frontend/`). If the Vercel dashboard is used, configure the project with root directory `frontend` as in Option A — the dashboard settings take precedence over `vercel.json`, and the root file is there so the repo also works for CLI-based deploys. Verify the final configuration in the Vercel dashboard after the first deploy; do not assume the checked-in file alone is sufficient.
+- Demo project present on 8/8 repeated `GET /api/v1/projects` calls.
+- Dashboard: coverage 100.0%; requirements 8 / risks 6 / test cases 10 / defects 2.
+- Knowledge base: 14 entries. RTM: 8 rows, 8 covered. RTM CSV export: HTTP 200.
+- AI review `POST` returns model `rule-based-fallback-v1`, `fallback: true`, 1 finding, 3 citations.
+- Audit trail: 2 entries on the fresh instance.
+- Backend pytest after the fix: 16 passed, 0 failed (35.28s). Frontend production build: PASS.
 
-## Backend — hosting options
+## Known limitation: ephemeral database
 
-The backend is a standard FastAPI application (`backend/app/main.py`, served with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`). Any host that runs a Python web service works. Generic steps for the common options:
+The live backend's SQLite database lives in `/tmp` on a serverless function instance, so **it does not survive cold starts or redeploys**. User-created data (new projects, requirements, approvals) will be lost when the instance is recycled. Auto-seed (`AUTO_SEED_DEMO=1`) restores only the fictional demo project, not user data. For durable data, provision a hosted PostgreSQL database and set `DATABASE_URL` on the backend Vercel project (see "Environment variables" below). Until then, treat the live demo as a showcase, not a system of record.
 
-### Render
-
-1. Create a new **Web Service** from the GitHub repo.
-2. Root directory: `backend` (or leave root and set the start command accordingly).
-3. Build command: `pip install -r requirements.txt`
-4. Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-5. Add a managed **PostgreSQL** database and set `DATABASE_URL` from it.
-6. Set the remaining environment variables (below) in the Render dashboard.
-7. Deploy and note the service URL — that is the value for the frontend's `VITE_API_URL`.
-
-### Railway
-
-1. Create a new project from the GitHub repo.
-2. Set the service root to `backend` (or use a `railway.json` / start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`).
-3. Add a PostgreSQL plugin; Railway exposes it as `DATABASE_URL` automatically.
-4. Set the remaining environment variables in the Railway dashboard.
-5. Deploy and note the service URL for `VITE_API_URL`.
-
-### Fly.io
-
-1. `cd backend && fly launch` (follow the prompts; choose a Postgres database when offered).
-2. Set secrets with `fly secrets set OPENAI_API_KEY=...` (only if an LLM key is used) — never put secrets in `fly.toml`.
-3. `fly deploy` and note the app URL for `VITE_API_URL`.
-
-No backend host has been chosen and no backend URL exists yet — the steps above are generic and contain no real deployment URLs.
+Other honest limitations (also in the README): no LLM key is set, so AI runs the clearly labelled rule-based fallback; RTM export is CSV + print-to-PDF (no native Excel/PDF); no Playwright suite; header-based demo roles, not real authentication.
 
 ## Environment variables to set in hosting dashboards
 
-Set these in the **hosting dashboard** (Vercel for the frontend, the backend host for the backend). Never commit them to the repo.
+Set these in the **Vercel dashboard** for the relevant project. Never commit them to the repo.
 
 | Variable | Where | Value |
 |---|---|---|
-| `VITE_API_URL` | Vercel (frontend) | Deployed backend URL, e.g. `https://<backend-host>` — set only after the backend is deployed |
-| `DATABASE_URL` | Backend host | PostgreSQL connection string from the managed database |
-| `OPENAI_API_KEY` | Backend host (optional) | OpenAI API key. Omit it to run the clearly labelled rule-based fallback. |
-| `LLM_API_KEY` | Backend host (optional) | Alternative/generic LLM key, if used instead of OpenAI. |
-| `LLM_MODEL` | Backend host (optional) | e.g. `gpt-4o-mini` (default) |
+| `VITE_API_URL` | `validai-platform` (frontend) | `https://validai-backend.vercel.app` — set for production + preview |
+| `AUTO_SEED_DEMO` | `validai-backend` (backend) | `1` — auto-seed the fictional demo project on a fresh ephemeral DB |
+| `DATABASE_URL` | `validai-backend` (backend) | PostgreSQL connection string from a managed database (not provisioned yet — see below) |
+| `CORS_ORIGINS` | `validai-backend` (backend, optional) | Extra allowed origins, comma-separated (the Vercel frontend + localhost are already allowed in code) |
+| `OPENAI_API_KEY` | `validai-backend` (backend, optional) | OpenAI API key. Omit it to run the clearly labelled rule-based fallback. |
+| `LLM_API_KEY` | `validai-backend` (backend, optional) | Alternative/generic LLM key, if used instead of OpenAI. |
+| `LLM_MODEL` | `validai-backend` (backend, optional) | e.g. `gpt-4o-mini` (default) |
 
-## Manual deploy checklist
+## Manual steps still needed
 
-Use this checklist when performing the first deployment:
+- [ ] **Auto-deploy on git push:** install the Vercel GitHub integration (connect the `cbvarsha/validai-platform` repo to both Vercel projects) so pushes to `main` deploy automatically. Until then, redeploys are manual (Vercel dashboard "Redeploy" or `npx vercel --prod` from `frontend/` / `backend/`).
+- [ ] **Hosted PostgreSQL for production:** provision a managed Postgres database and set `DATABASE_URL` on the `validai-backend` project so user-created data survives cold starts/redeploys. The app already supports it (`DATABASE_URL` overrides SQLite); no code change is needed, but re-verify the live demo after switching.
+- [ ] **LLM key (optional):** set `OPENAI_API_KEY` (or `LLM_API_KEY`) on the backend project if real LLM-backed AI is wanted; otherwise the labelled rule-based fallback stays in use. Redeploy the backend after adding the key.
+- [ ] **GitHub Actions CI:** `.github/workflows/ci.yml` exists locally but is not yet on GitHub (previous push attempts returned 403 — the GitHub App installation may not cover workflow files). Upload it manually via the GitHub web UI (repo → Actions → "set up a workflow yourself", or Add file → Upload) so CI runs on push/PR.
+- [ ] **Screenshots:** capture screenshots from the deployed app and add them to the README (see TEST_REPORT.md for the smoke-check record).
 
-- [ ] Backend tests pass locally (`cd backend && pytest -v`) and in CI.
-- [ ] Frontend builds locally (`cd frontend && npm run build`).
-- [ ] Backend host chosen; service created from `cbvarsha/validai-platform`, branch `main`.
-- [ ] Managed PostgreSQL provisioned; `DATABASE_URL` set on the backend host.
-- [ ] Backend environment variables set (`DATABASE_URL`; `OPENAI_API_KEY`/`LLM_API_KEY` only if an LLM is wanted; `LLM_MODEL` if non-default).
-- [ ] Backend deployed; `GET <backend-url>/health` returns `{"status": "ok"}` (see [api.md](api.md)).
-- [ ] Demo data seeded on the deployed backend (`POST <backend-url>/api/v1/seed/demo`).
-- [ ] Vercel project created from the repo with root directory `frontend`.
-- [ ] `VITE_API_URL` set in Vercel to the deployed backend URL.
-- [ ] Frontend deployed; app loads and lists the seeded demo project.
-- [ ] Smoke checks pass: create a requirement, run AI review (note whether LLM or fallback is labelled), generate a risk and a test case, approve as QA, check the RTM and audit trail.
-- [ ] README "Live demo" section and this guide updated with the real URLs.
-- [ ] Screenshots captured from the deployed app and added to the README (see TEST_REPORT.md for the smoke-check record).
+## Redeploying manually
+
+```bash
+# Frontend
+cd frontend
+npx vercel --prod        # deploys the validai-platform project
+
+# Backend
+cd backend
+npx vercel --prod        # deploys the validai-backend project
+```
+
+After changing environment variables in the Vercel dashboard, redeploy the affected project for them to take effect. Verify afterwards: `GET https://validai-backend.vercel.app/health` should return `{"status": "ok", "service": "validai-backend"}`, and the frontend at https://validai-platform.vercel.app should list the demo project.
+
+## Local development (unchanged)
+
+The original local setup still applies: backend on `http://localhost:8000` (`cd backend && uvicorn app.main:app --reload --port 8000`), frontend on `http://localhost:5173` (`cd frontend && npm run dev`), SQLite file `./validai.db` in `backend/`. The Vercel-specific behaviour (`/tmp` DB, auto-seed) only activates when `VERCEL=1` / `AUTO_SEED_DEMO=1` are set, so local dev and tests are unaffected. See the README for the full installation steps.
