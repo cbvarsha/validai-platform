@@ -4,7 +4,7 @@ ValidAI is an AI-powered Computerised System Validation (CSV) platform for pharm
 
 > **Disclaimer:** ValidAI is a **portfolio / demonstration application**. It supports validation work; it does **not certify regulatory compliance** and it is not a certified compliance tool. AI output always requires human review, and AI never independently approves deliverables or authorises release. Regulatory references (GAMP 5, EU GMP Annex 11, FDA 21 CFR Part 11, ALCOA+) are used as design guidance for the demo, not as a claim of compliance.
 
-> **Live demo: pending — Vercel is not connected yet.** There is no live deployment URL at this time. See [docs/deployment.md](docs/deployment.md).
+> **Live demo: https://validai-platform.vercel.app** — frontend deployed on Vercel (production). Note: this is the frontend only; the FastAPI backend is not hosted yet, so the live app shows its API-unreachable state until a backend URL is configured via `VITE_API_URL`. See [docs/deployment.md](docs/deployment.md).
 
 ## The business problem
 
@@ -207,7 +207,9 @@ Screenshots to be added after deployment.
 
 ## Live demo
 
-Live demo: pending — Vercel is not connected yet.
+Live demo (frontend): https://validai-platform.vercel.app
+
+The FastAPI backend is not hosted yet — the live frontend will show its API-unreachable state until a backend is deployed and its URL is set as `VITE_API_URL` in Vercel. Backend hosting options and exact steps are in [docs/deployment.md](docs/deployment.md).
 
 ## Future enhancements
 
